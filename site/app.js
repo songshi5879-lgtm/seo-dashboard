@@ -170,13 +170,13 @@ function planEditor(){
  const m=month(),saved=state.plans?.find(p=>p.month===m)||{description:'',tasks:[],version:0};
  if(!planDrafts.has(m)&&state.admin)planDrafts.set(m,structuredClone(saved));
  const p=state.admin?planDrafts.get(m):saved,sites=state.sites.filter(s=>s.deep_analysis);
- const columns=[['site','站点',sites.map(s=>s.id)],['item','具体事项'],['priority','优先级',priorities],['status','状态',planStatuses],['note','备注']];
+ const columns=[['site','站点',sites.map(s=>s.id).concat('三站/ 其他')],['item','具体事项'],['priority','优先级',priorities],['status','状态',planStatuses],['note','备注']];
  function field(row,i,k,options){const v=row[k]||'',label=x=>k==='site'?sites.find(s=>s.id===x)?.name||x:x;
  const tone=k==='priority'?'priority-'+priorities.indexOf(v):k==='status'?'status-'+planStatuses.indexOf(v):'';
  const attrs='data-pfield="'+k+'" data-index="'+i+'" class="'+tone+'"';
  if(!state.admin)return '<span class="'+tone+'">'+esc(label(v))+'</span>';
  return options?'<select '+attrs+'>'+options.map(x=>'<option value="'+esc(x)+'" '+(x===v?'selected':'')+'>'+esc(label(x))+'</option>').join('')+'</select>':'<textarea '+attrs+'>'+esc(v)+'</textarea>'}
- return panel(m.slice(0,7)+' 月计划','<label><b>本月计划说明</b>'+(state.admin?'<textarea id="plan-desc">'+esc(p.description)+'</textarea>':'<p class="plan-copy">'+esc(p.description||'暂无计划说明')+'</p>')+'</label><div class="table-wrap"><table class="plan-grid"><colgroup>'+[16,49,9,15,11].map(w=>'<col style="width:'+w+'%">').join('')+'</colgroup><thead><tr>'+columns.map(c=>'<th>'+c[1]+'</th>').join('')+'</tr></thead><tbody>'+p.tasks.map((r,i)=>'<tr>'+columns.map(([k,,opts])=>'<td>'+field(r,i,k,opts)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'+(state.admin?'<div class="actions"><button id="plan-add">＋ 新增事项</button><button class="primary" id="plan-save">保存计划</button></div>':''))
+ return panel(m.slice(0,7)+' 月计划','<label><b>本月计划说明</b>'+(state.admin?'<textarea id="plan-desc">'+esc(p.description)+'</textarea>':'<p class="plan-copy">'+esc(p.description||'暂无计划说明')+'</p>')+'</label><div class="table-wrap"><table class="plan-grid"><colgroup>'+(state.admin?[16,43,9,15,10,7]:[16,49,9,15,11]).map(w=>'<col style="width:'+w+'%">').join('')+'</colgroup><thead><tr>'+columns.map(c=>'<th>'+c[1]+'</th>').join('')+(state.admin?'<th>操作</th>':'')+'</tr></thead><tbody>'+p.tasks.map((r,i)=>'<tr>'+columns.map(([k,,opts])=>'<td>'+field(r,i,k,opts)+'</td>').join('')+(state.admin?'<td><button type="button" class="link danger" data-plan-remove="'+i+'">删除</button></td>':'')+'</tr>').join('')+'</tbody></table></div>'+(state.admin?'<div class="actions"><button id="plan-add">＋ 新增事项</button><button class="primary" id="plan-save">保存计划</button></div>':''))
 }
 async function savePlan(){
  const m=month(),p=planDrafts.get(m),version=p.version||0;
@@ -192,6 +192,7 @@ function bindRevisions(){
  document.querySelectorAll('[data-trend-label]').forEach(r=>r.onfocus=r.onpointerenter=()=>$('trend-readout').textContent=r.dataset.trendLabel);
  if($('plan-add')){const p=planDrafts.get(month());$('plan-desc').oninput=e=>p.description=e.target.value;
  document.querySelectorAll('[data-pfield]').forEach(n=>n.oninput=()=>{const key=n.dataset.pfield;p.tasks[n.dataset.index][key]=n.value;if(key==='priority'||key==='status')n.className=key+'-'+(key==='priority'?priorities:planStatuses).indexOf(n.value)});
+ document.querySelectorAll('[data-plan-remove]').forEach(button=>button.onclick=()=>{p.tasks.splice(Number(button.dataset.planRemove),1);render()});
  $('plan-add').onclick=()=>{p.tasks.push({site:state.sites.find(s=>s.deep_analysis).id,item:'',priority:'P1',status:'未开始',note:''});render()};$('plan-save').onclick=savePlan}
  document.querySelectorAll('[data-open-record]').forEach(b=>b.onclick=()=>{state.page='optimizations';state.editing=state.records.find(r=>!r.optimized_on&&r.site_id===$('site').value&&keyPath(r.page_url)===b.dataset.openRecord)?.id||null;render()});
 }
