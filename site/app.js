@@ -1,6 +1,6 @@
 'use strict';
 const $=id=>document.getElementById(id);
-const pages={overview:'总览',opportunities:'机会清单',keywords:'关键词监控',content:'内容追踪',optimizations:'优化记录',monthly:'月度数据表',blog:'博客数据总结表'};
+const pages={overview:'总览',opportunities:'机会清单',keywords:'关键词监控',content:'内容追踪',optimizations:'优化记录',monthly:'月度数据表',blog:'博客数据总结表',plans:'月度计划'};
 const state={page:'overview',sites:[],snapshots:[],records:[],content:[],keywords:[],overrides:[],ignored:[],notes:{},guidance:{},session:null,admin:false,loading:true,error:null,loadId:0,oppCat:'',editing:null};
 const SECTIONS=['overview','opportunities','keywords','content','monthly','pages','blog_summary'];
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -82,13 +82,13 @@ function blogOverview(sid,m){
  if(g.source==='gsc_screenshot')gscNote=`<p class="hint">来源为 GSC 截图${g.impressions_display?'，曝光为截图约数':''}。</p>`;
  else if(!g.source)gscNote='<p class="hint">待导入本月 GSC「网页包含 /blogs/」的整月日期数据。</p>';
  const gaNote=data.ga4&&!a.full_month?`<p class="hint">${esc(a.date_range?`GA4 着陆页数据覆盖 ${a.date_range}`:'GA4 着陆页数据日期范围未确认')}。</p>`:'';
- return `<section class="blog-overview"><h2>博客自然渠道</h2>
-  <h3 class="section-title">Google Search Console</h3>${gscNote}<div class="cards">
+ return `<section class="blog-overview">
+  <h3 class="section-title">Google Search Console</h3>${state.admin?gscNote:''}<div class="cards">
   ${card('GSC 点击',fmt(g.clicks),mom(g.clicks,pg.clicks,m))}
   ${card('GSC 曝光',g.impressions_display?esc(g.impressions_display):fmt(g.impressions),
    mom(blogImpressions(g),blogImpressions(pg),m,{approximate:!!(g.impressions_display||pg.impressions_display)}))}
   ${card('点击率',ctr(g),'上月 '+ctr(pg))}${card('平均排名',fmt(g.position,1),'上月 '+fmt(pg.position,1))}</div>
-  <h3 class="section-title">GA4 自然流量（自然搜索、自然购物、自然社交、自然视频、AI 助手合计）</h3>${gaNote}<div class="cards">
+  <h3 class="section-title">GA4 自然流量（自然搜索、自然购物、自然社交、自然视频、AI 助手合计）</h3>${state.admin?gaNote:''}<div class="cards">
   ${card('自然会话',fmt(n.sessions),mom(n.sessions,pn.sessions,m))}
   ${card('订单',fmt(n.purchases),mom(n.purchases,pn.purchases,m,{daily:false}))}
   ${card('收入',money(n.revenue),mom(n.revenue,pn.revenue,m,{daily:false}))}
@@ -114,50 +114,113 @@ function overview(){
  ${card('其中 AI 助手',fmt(ai.sessions)+' <small>会话</small>',`订单 ${fmt(ai.purchases)}，收入 $${fmt(ai.revenue,0)}；${mom(ai.sessions,pai.sessions,m,{daily:false})}`)}
  ${card('Google 自然会话 ÷ GSC 点击',g.clicks&&go.sessions!=null?fmt(go.sessions/g.clicks,2):'—',state.admin?esc(state.guidance.session_ratio):'')}
  ${state.admin?card('数据提醒',String((state.notes[s.id]?.checks||[]).length),(state.notes[s.id]?.checks||[]).map(esc).join('<br>')||'无'):''}</div>`;
- html+=blogOverview($('site').value,m);
+ html=foldBoard('full','全站自然渠道',html)+foldBoard('blog','博客自然渠道',blogOverview($('site').value,m));
  html+=panel('月度趋势',trendTable());
- html+=panel('自然渠道汇总',table([['channel','渠道'],['sessions','会话'],['purchases','订单'],['revenue','收入','money'],['conversion','转化率','pct']],p.ga4?.by_channel||[]));
- const channels=(p.ga4?.channels||[]).map(({note,...row},i)=>state.admin?{...row,note:state.notes[s.id]?.channel_notes[i]}:row);
- const channelColumns=[['channel','渠道'],['source_medium','来源 / 媒介'],['sessions','会话'],['purchases','订单'],['revenue','收入','money'],['included','计入自然','bool']];
- if(state.admin)channelColumns.push(['note','说明']);
- html+=panel('来源 / 媒介明细',table(channelColumns,filtered(channels))+(state.admin?`<p class="hint">${esc(state.guidance.channels)}</p>`:''));
- html+=`<div class="grid2">${panel('设备表现',table([['device','设备'],['clicks','点击'],['impressions','曝光'],['ctr','点击率','pct'],['position','排名','pos']],p.devices||[]))}${panel('国家表现（前 15）',table([['country','国家'],['clicks','点击'],['impressions','曝光'],['ctr','点击率','pct'],['position','排名','pos']],p.countries||[]))}</div>`;
+ html+=panel('自然渠道汇总',channelComparison(p.ga4?.by_channel,prev.ga4?.by_channel));
+ html+=panel('当月自然流量入口结构',entryTable(p.entry_types));
+ html+=`<div class="grid2">${panel('设备表现',table([['device','设备'],['clicks','点击'],['impressions','曝光'],['ctr','点击率','pct'],['position','排名','pos']],p.devices||[]))}${panel('国家 / 地区表现',table([['country','国家'],['clicks','点击'],['impressions','曝光'],['ctr','点击率','pct'],['position','排名','pos']],topCountries(p.countries||[])))}</div>`;
  return html+source(s);
 }
-function trendTable(){
- const sid=$('site').value,ms=[...new Set([...state.snapshots.filter(x=>x.site_id===sid&&(x.section==='overview'||x.section==='monthly')&&x.month<=month()).map(x=>x.month),...state.overrides.filter(x=>x.site_id===sid&&x.grid==='monthly'&&x.month<=month()).map(x=>x.month)])].sort().slice(-12);
- if(!ms.length)return empty('趋势待导入','导入两个月以上的数据后显示按月趋势。');
- const data=ms.map(m=>{const o=snapshot('overview',sid,m)?.payload||{},mo=snapshot('monthly',sid,m)?.payload||{};const g=o.gsc||{},n=o.ga4?.organic||{},O=ovMap('monthly',sid,m),kw=monthlyRaw('rank_total',mo,sid,m,O).v;
-  return {month:m.slice(0,7),clicks:g.clicks??monthlyRaw('gsc_clicks',mo,sid,m,O).v,impr:g.impressions??monthlyRaw('gsc_impressions',mo,sid,m,O).v,ctr:g.ctr,pos:g.position,sessions:n.sessions,orders:n.purchases,revenue:n.revenue,ai:o.ga4?.ai?.sessions,kw,kwtool:kw==null?null:'Semrush'};});
- const max=Math.max(1,...data.map(d=>d.clicks||0));
- const bars=`<div class="bars" role="img" aria-label="GSC 点击按月趋势">${data.map(d=>`<div class="bar-item"><strong>${fmt(d.clicks)}</strong><div class="bar" style="height:${Math.max(2,(d.clicks||0)/max*120)}px"></div>${esc(d.month)}</div>`).join('')}</div>`;
- return bars+table([['month','月份'],['clicks','GSC 点击'],['impr','GSC 曝光'],['ctr','点击率','pct'],['pos','平均排名','pos'],['sessions','自然会话'],['orders','订单'],['revenue','收入','money'],['ai','AI 会话'],['kw','关键词总数'],['kwtool','排名工具']],data);
-}
 
+const channelMetrics={sessions:'会话',purchases:'订单',revenue:'收入',conversion:'转化率'};
+let channelMetric='sessions';
+const openBoards={full:true,blog:false}, mutedTrend=new Set();
+function foldBoard(key,title,body){return '<details class="board" data-board="'+key+'" '+(openBoards[key]?'open':'')+'><summary>'+title+'</summary>'+body+'</details>'}
+document.addEventListener('toggle',e=>{if(e.target.dataset.board)openBoards[e.target.dataset.board]=e.target.open},true);
+function channelComparison(curr,prev){
+ const metric=channelMetric, lookup=list=>new Map((list||[]).map(r=>[r.channel,r[metric]]));
+ const maps=[lookup(curr),lookup(prev)],names=[...new Set([...maps[0].keys(),...maps[1].keys()])];
+ if(!names.length)return empty();
+ const max=Math.max(1e-8,...maps.flatMap(m=>[...m.values()].filter(Number.isFinite)));
+ const controls=Object.entries(channelMetrics).map(([k,v])=>'<button class="chip '+(metric===k?'active':'')+'" data-metric="'+k+'">'+v+'</button>').join('');
+ return '<div class="chips">'+controls+'</div><small>本月 ■　上月 □</small>'+names.map(name=>'<div class="channel-bars"><b>'+esc(name)+'</b><div>'+maps.map((map,i)=>{const v=map.get(name);return '<div class="channel-line"><small>'+(i?'上月':'本月')+'</small><i style="width:'+Math.max(0,(v||0)/max*65)+'%;background:'+(i?'#a5cfc6':'#10776f')+'"></i>'+cell(v,metric==='conversion'?'pct':metric==='revenue'?'money':'')+'</div>'}).join('')+'</div></div>').join('');
+}
+function topCountries(rows){
+ const sorted=[...rows].sort((a,b)=>b.clicks-a.clicks).slice(0,15),rest=sorted.slice(5);
+ if(!rest.length)return sorted;
+ const sum=k=>rest.every(r=>r[k]!=null)?rest.reduce((n,r)=>n+r[k],0):null,clicks=sum('clicks'),impressions=sum('impressions');
+ return sorted.slice(0,5).concat({country:'其他国家 / 地区（第 6–15 名）',clicks,impressions,ctr:impressions&&clicks!=null?clicks/impressions:null,position:impressions&&rest.every(r=>!r.impressions||r.position!=null)?rest.reduce((n,r)=>n+r.impressions*r.position,0)/impressions:null})
+}
+function entryTable(data){
+ if(!data?.length)return empty('暂无完整月份的着陆页汇总','');
+ const total=k=>data.every(r=>r[k]!=null)?data.reduce((a,r)=>a+r[k],0):null,sessions=total('sessions');
+ const rows=data.concat({kind:'合计',sessions,purchases:total('purchases'),revenue:total('revenue')}).map(r=>({...r,share:fmt(r.sessions)+(sessions&&r.sessions!=null?'（'+percent(r.sessions/sessions,1)+'）':'')}));
+ return table([['kind','入口类型'],['share','会话（占比）'],['purchases','订单'],['revenue','入口收入','money']],rows)
+}
+function trendTable(){
+ const sid=$('site').value;
+ const months=[...new Set(state.snapshots.filter(s=>s.site_id===sid&&['monthly','overview','pages'].includes(s.section)&&s.month<=month()).map(s=>s.month))].sort().slice(-12);
+ const series=['全站 GSC 曝光','博客 GSC 曝光','全站 CTR','博客 CTR','全站平均排名'],colors=['#137970','#86c9b5','#24529b','#ab6028','#754a9d'];
+ const data=months.map(m=>{const g=snapshot('overview',sid,m)?.payload?.gsc||{},b=snapshot('pages',sid,m)?.payload?.blog_overview?.gsc||{},valid=['gsc_screenshot','filtered_dates'].includes(b.source);return [g.impressions??monthlyRaw('gsc_impressions',snapshot('monthly',sid,m)?.payload||{},sid,m,ovMap('monthly',sid,m)).v,valid?blogImpressions(b):null,g.ctr,valid?b.ctr:null,g.position]});
+ if(!data.length)return empty();
+ const max=(indices,floor)=>Math.max(floor,...data.flatMap(row=>indices.filter(i=>!mutedTrend.has(i)).map(i=>Number(row[i])||0)));
+ const imp=max([0,1],1),ctr=max([2,3],.001),rank=Math.max(2,Math.ceil(max([4],2))),height=165;
+ const x=j=>66+(j+.5)*680/months.length,y=(v,i)=>i===4?26+height*(v-1)/(rank-1):191-height*v/(i<2?imp:ctr);
+ const tx=(x,y,v,anchor='start')=>'<text x="'+x+'" y="'+y+'" text-anchor="'+anchor+'">'+esc(v)+'</text>';
+ let svg=tx(10,14,'曝光')+tx(755,14,'CTR')+tx(820,14,'排名');
+ for(let j=0;j<=4;j++){let a=j/4,h=191-height*a;svg+='<path d="M66 '+h+'H746" stroke="#e1e9e8"/>'+tx(59,h+4,fmt(imp*a),'end')+tx(755,h+4,percent(ctr*a,1))+tx(820,h+4,fmt(rank-(rank-1)*a,1))}
+ const w=Math.min(21,210/months.length),labels=[];
+ data.forEach((row,j)=>{labels.push(months[j].slice(0,7)+'　'+series.map((s,i)=>s+' '+(i===2||i===3?percent(row[i]):fmt(row[i],i===4?1:0))).join('　'));svg+=tx(x(j),212,months[j].slice(0,7),'middle');[0,1].forEach(i=>{if(!mutedTrend.has(i)&&row[i]!=null)svg+='<rect x="'+(x(j)+(i-1)*w)+'" y="'+y(row[i],i)+'" width="'+(w-1)+'" height="'+Math.max(0,191-y(row[i],i))+'" fill="'+colors[i]+'"/>'})});
+ for(let i=2;i<5;i++){if(mutedTrend.has(i))continue;let prev=null;data.forEach((row,j)=>{const v=row[i];if(v==null){prev=null;return}const h=y(v,i);if(prev)svg+='<line x1="'+prev[0]+'" y1="'+prev[1]+'" x2="'+x(j)+'" y2="'+h+'" stroke="'+colors[i]+'" stroke-width="2" '+(i===4?'stroke-dasharray="5 3"':'')+'/>';svg+='<circle cx="'+x(j)+'" cy="'+h+'" r="3" fill="'+colors[i]+'"/>';prev=[x(j),h]})}
+ data.forEach((_,j)=>{svg+='<rect tabindex="0" data-trend-label="'+esc(labels[j])+'" x="'+(x(j)-340/months.length)+'" y="22" width="'+680/months.length+'" height="172" fill="transparent"><title>'+esc(labels[j])+'</title></rect>'});
+ return '<div class="chips">'+series.map((s,i)=>'<button data-trend="'+i+'" aria-pressed="'+!mutedTrend.has(i)+'" style="color:'+colors[i]+';opacity:'+(mutedTrend.has(i)?.45:1)+'">'+(i<2?'■ ':i===4?'┄ ':'━ ')+s+'</button>').join('')+'</div><div class="table-wrap"><svg class="trend-svg" viewBox="0 0 863 219">'+svg+'</svg></div><small id="trend-readout">'+esc(labels.at(-1))+'</small>'
+}
+const priorities=['P0','P1','P2'],planStatuses=['未开始','进行中','部分完成','已完成','延至下月'],planDrafts=new Map();
+function planEditor(){
+ const m=month(),saved=state.plans?.find(p=>p.month===m)||{description:'',tasks:[],version:0};
+ if(!planDrafts.has(m)&&state.admin)planDrafts.set(m,structuredClone(saved));
+ const p=state.admin?planDrafts.get(m):saved,sites=state.sites.filter(s=>s.deep_analysis);
+ const columns=[['site','站点',sites.map(s=>s.id)],['item','具体事项'],['priority','优先级',priorities],['status','状态',planStatuses],['note','备注']];
+ function field(row,i,k,options){const v=row[k]||'',label=x=>k==='site'?sites.find(s=>s.id===x)?.name||x:x;
+ const tone=k==='priority'?'priority-'+priorities.indexOf(v):k==='status'?'status-'+planStatuses.indexOf(v):'';
+ const attrs='data-pfield="'+k+'" data-index="'+i+'" class="'+tone+'"';
+ if(!state.admin)return '<span class="'+tone+'">'+esc(label(v))+'</span>';
+ return options?'<select '+attrs+'>'+options.map(x=>'<option value="'+esc(x)+'" '+(x===v?'selected':'')+'>'+esc(label(x))+'</option>').join('')+'</select>':'<textarea '+attrs+'>'+esc(v)+'</textarea>'}
+ return panel(m.slice(0,7)+' 月计划','<label><b>本月计划说明</b>'+(state.admin?'<textarea id="plan-desc">'+esc(p.description)+'</textarea>':'<p class="plan-copy">'+esc(p.description||'暂无计划说明')+'</p>')+'</label><div class="table-wrap"><table class="plan-grid"><colgroup>'+[16,49,9,15,11].map(w=>'<col style="width:'+w+'%">').join('')+'</colgroup><thead><tr>'+columns.map(c=>'<th>'+c[1]+'</th>').join('')+'</tr></thead><tbody>'+p.tasks.map((r,i)=>'<tr>'+columns.map(([k,,opts])=>'<td>'+field(r,i,k,opts)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'+(state.admin?'<div class="actions"><button id="plan-add">＋ 新增事项</button><button class="primary" id="plan-save">保存计划</button></div>':''))
+}
+async function savePlan(){
+ const m=month(),p=planDrafts.get(m),version=p.version||0;
+ if(p.tasks.some(r=>!r.item.trim())){message('请填写具体事项。',true);return}
+ const payload={description:p.description,tasks:p.tasks,version:version+1};$('plan-save').disabled=true;
+ try{const updated=await request('/rest/v1/seo_month_plans'+(version?'?month=eq.'+m+'&version=eq.'+version:''),{method:version?'PATCH':'POST',auth:true,body:version?payload:{month:m,...payload},prefer:'return=representation'});
+ if(!updated.length)throw Error('该月计划已由其他管理员修改，请刷新页面核对。');
+ planDrafts.delete(m);message('月度计划已保存。');await load()}catch(e){message(e.message,true);if($('plan-save'))$('plan-save').disabled=false}
+}
+function bindRevisions(){
+ document.querySelectorAll('[data-metric]').forEach(b=>b.onclick=()=>{channelMetric=b.dataset.metric;render()});
+ document.querySelectorAll('[data-trend]').forEach(b=>b.onclick=()=>{const i=+b.dataset.trend;mutedTrend.has(i)?mutedTrend.delete(i):mutedTrend.add(i);render()});
+ document.querySelectorAll('[data-trend-label]').forEach(r=>r.onfocus=r.onpointerenter=()=>$('trend-readout').textContent=r.dataset.trendLabel);
+ if($('plan-add')){const p=planDrafts.get(month());$('plan-desc').oninput=e=>p.description=e.target.value;
+ document.querySelectorAll('[data-pfield]').forEach(n=>n.oninput=()=>{const key=n.dataset.pfield;p.tasks[n.dataset.index][key]=n.value;if(key==='priority'||key==='status')n.className=key+'-'+(key==='priority'?priorities:planStatuses).indexOf(n.value)});
+ $('plan-add').onclick=()=>{p.tasks.push({site:state.sites.find(s=>s.deep_analysis).id,item:'',priority:'P1',status:'未开始',note:''});render()};$('plan-save').onclick=savePlan}
+ document.querySelectorAll('[data-open-record]').forEach(b=>b.onclick=()=>{state.page='optimizations';state.editing=state.records.find(r=>!r.optimized_on&&r.site_id===$('site').value&&keyPath(r.page_url)===b.dataset.openRecord)?.id||null;render()});
+}
 // ---------------------------------------------------------------- opportunities
 const OPP_GROUPS=['核心页面','下滑页面','同产品合计','排名11–20（产品/集合页）','排名11–20（博客）','排名11–20（其他）','点击率偏低','错位：实际页面≠规划页面','机会词：未规划承接页','互动差','流量高、转化低','流量低、转化高','未收录','新文章无曝光','广告有转化、自然排名弱'];
 const IGNORED_OPPORTUNITIES='已忽略';
 function opportunities(){
- const s=snapshot('opportunities'),sid=$('site').value;
- const ignored=new Map(state.ignored.filter(r=>r.site_id===sid).map(r=>[r.page_key,r]));
- const all=(s?.payload?.rows||[]).map(({action,...r},i)=>{
-  const match=r.page_url&&ignored.get(keyPath(r.page_url));
-  const row=match?{...r,category:IGNORED_OPPORTUNITIES,reason:state.admin?match.reason:undefined}:r;
-  return state.admin?{...row,action:state.notes[s.id]?.actions[i]}:row;
+ const s=snapshot('opportunities'),sid=$('site').value,m=month(),groups=new Map();
+ const marks=new Map(state.ignored.filter(r=>r.site_id===sid&&r.month===m).map(r=>[r.page_key,r]));
+ (s?.payload?.rows||[]).forEach(({action,...r},i)=>{
+ const k=r.page_url?keyPath(r.page_url):'missing:'+i;
+ if(!groups.has(k))groups.set(k,{key:k,items:[],status:marks.get(k)?.status||'pending'});
+ groups.get(k).items.push({...r,action:state.admin?state.notes[s.id]?.actions?.[i]:undefined})
  });
- const counts={[IGNORED_OPPORTUNITIES]:0};all.forEach(r=>counts[r.category]=(counts[r.category]||0)+1);
- const cats=[...OPP_GROUPS.filter(c=>counts[c]),...Object.keys(counts).filter(c=>!OPP_GROUPS.includes(c))];
- const cat=cats.includes(state.oppCat)?state.oppCat:'';
+ const all=[...groups.values()],joined='已加入优化清单',cat=state.oppCat;
+ function matches(g,c){if(c===joined)return g.status==='joined';if(c===IGNORED_OPPORTUNITIES)return g.status==='ignored';return g.status==='pending'&&(!c||g.items.some(r=>r.category===c))}
+ const categories=[...new Set(all.flatMap(g=>g.items.map(r=>r.category)))].sort((a,b)=>OPP_GROUPS.indexOf(a)-OPP_GROUPS.indexOf(b));
+ const visible=all.filter(g=>filtered(g.items).length);
+ const chips='<div class="chips">'+['',...categories,joined,IGNORED_OPPORTUNITIES].map(c=>'<button class="chip '+(c===cat?'active':'')+'" data-cat="'+esc(c)+'">'+esc(c||'全部待处理')+' '+visible.filter(g=>matches(g,c)).length+'</button>').join('')+'</div>';
  const showIgnored=cat===IGNORED_OPPORTUNITIES;
- const chips=`<div class="chips"><button class="chip ${cat?'':'active'}" data-cat="">全部 ${all.length-counts[IGNORED_OPPORTUNITIES]}</button>${cats.map(c=>`<button class="chip ${cat===c?'active':''}" data-cat="${esc(c)}">${esc(c)} ${counts[c]}</button>`).join('')}</div>`;
- const queued=new Set(state.records.filter(r=>r.site_id===sid&&!r.optimized_on).map(r=>keyPath(r.page_url)));
- const data=filtered(all.filter(r=>cat?r.category===cat:r.category!==IGNORED_OPPORTUNITIES)).map(r=>{
-   if(!state.admin)return r;
-   if(showIgnored)return {...r,queue:`<button class="link nw" data-restore-ignore="${esc(r.page_url)}">恢复</button>`};
-   const added=r.page_url&&queued.has(keyPath(r.page_url));
-   return {...r,queue:`<div class="opportunity-actions"><button class="link nw" data-queue="${esc(r.page_url)}" ${added||!r.page_url?'disabled':''} ${!r.page_url?'title="该机会暂无页面网址"':''}>${added?'已加入':'加入优化清单'}</button>
-   ${r.page_url?`<button class="link muted" data-ignore-page="${esc(r.page_url)}">忽略</button>`:''}</div>`};
-  });
+ const data=visible.filter(g=>matches(g,cat)).map(g=>{
+ const items=categories.includes(cat)?g.items.filter(r=>r.category===cat):g.items,r=items[0],url=esc(r.page_url);
+ const merged={...r,category:[...new Set(items.map(x=>x.category))].join('、'),reason:marks.get(g.key)?.reason};
+ for(const k of ['query','evidence','action'])merged[k]=[...new Set(items.map(x=>x[k]).filter(Boolean))].join(' / ');
+ if(items.length>1){for(const k of ['clicks','impressions','ctr','position','sessions','purchases'])if(items.some(x=>x[k]!==r[k]))merged[k]=null;
+ merged.evidence=items.map(x=>[x.category,x.query,x.evidence].filter(Boolean).join(' · ')).join(' / ')}
+ if(state.admin&&url)merged.queue=showIgnored?'<button class="link" data-restore-ignore="'+url+'">撤销忽略</button>':cat===joined?'<button class="link" data-open-record="'+esc(g.key)+'">查看优化记录</button>':'<button class="link" data-queue="'+url+'">加入优化清单</button> <button class="link" data-ignore-page="'+url+'">忽略</button>';
+ return merged
+ });
  const columns=[['priority','优先级','prio'],['category','类型'],['page_url','页面','url'],['query','查询词'],['impressions','曝光'],['clicks','点击'],['ctr','点击率','pct'],['position','排名','pos'],['sessions','自然会话'],['purchases','订单'],['evidence','判断依据']];
  if(state.admin)columns.push(showIgnored?['reason','忽略原因']:['action','建议动作'],['queue','操作','html']);
  const dialog=state.admin?`<dialog id="ignore-dialog"><form id="ignore-form"><h2>忽略页面</h2><p id="ignore-page"></p>
@@ -210,7 +273,8 @@ function startEdit(td,ev){
  const finish=(keep,fromBlur)=>{if(done)return;
   if(keep){try{if(el.value.trim()!==cur.trim())stage(td,el.value);}catch(e){message(e.message,true);if(!fromBlur){el.focus();return;}}}
   done=true;editing=null;render();};
- editing={td,finish};if($('pending-save')){$('pending-save').disabled=$('pending-cancel').disabled=false;}el.focus();if(type!=='date'&&el.select)el.select();
+ editing={td,finish};bindRevisions();
+ if($('pending-save')){$('pending-save').disabled=$('pending-cancel').disabled=false;}el.focus();if(type!=='date'&&el.select)el.select();
  el.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();finish(false);}else if(e.key==='Enter'&&(!long||e.ctrlKey||e.metaKey)){e.preventDefault();finish(true);}};
  el.onblur=()=>finish(true,true);}
 // While a cell is open, pressing another cell or a page button first keeps the typed value,
@@ -312,10 +376,8 @@ function content(){
   {label:'发布日期',cls:'nw',cell:r=>({html:esc(r.published_on||''),raw:r.published_on||'',ed:E(r,'published_on','date')})},
   {label:'上次更新',cls:'nw',cell:r=>{const v=[r.last_updated,r._opt].filter(Boolean).sort().pop();return {html:esc(v||'')+(v&&v===r._opt&&v!==r.last_updated?' <small class="muted">优化记录</small>':''),raw:r.last_updated||'',ed:E(r,'last_updated','date'),title:r._opt?`优化记录里最近一次：${r._opt}`:''};}},
   {label:'当前排名',cls:'nw num',cell:rank},
-  {label:'Outlinks',cls:'nw num',cell:r=>({html:r.outlinks??'',raw:r.outlinks??'',ed:E(r,'outlinks','int')})},
-  {label:'Inlinks',cls:'nw num',cell:r=>({html:r.inlinks??'',raw:r.inlinks??'',ed:E(r,'inlinks','int')})},
   {label:'主题',cls:'w-s',cell:r=>({html:esc(r.topic||''),raw:r.topic||'',ed:E(r,'topic','text')})},
-  {label:'备注',cls:'w-m',cell:r=>({html:esc(r.notes||''),raw:r.notes||'',ed:E(r,'notes','long')})}];
+  {label:'备注',cls:'track-note',cell:r=>({html:'<details><summary>'+esc(r.notes||'—')+'</summary>'+esc(r.notes||'')+'</details>',raw:r.notes||'',ed:E(r,'notes','long')})}];
  if(state.admin)cols.push({label:'',cls:'nw',cell:r=>({html:`<button class="link danger" data-del-content="${r.id}">删除</button>`})});
  const add=state.admin?`<form id="content-add" class="inline-add"><input name="url" placeholder="新文章网址 https://${esc(site()?.domain)}/blogs/…" required><input name="main_keyword" placeholder="主关键词（可留空）"><button class="primary" type="submit">添加一行</button></form>`:'';
  const t=cs?.payload?.topics||[];
@@ -504,7 +566,7 @@ function optimizations(){
   compare:cmpCell(r,completed,snapshots),ops:state.admin?actions(r,'修改'):''}));
  const cols=[['optimized_on','优化日期'],['page_url','页面','url'],['category','类型'],['description','优化内容'],['compare','优化前后（整月对比）','html'],['visibility','状态']];
  if(state.admin)cols.push(['ops','操作','html']);
- html+=panel('优化历史',table(cols,recs,{emptyTitle:'暂无优化记录',emptyDetail:'管理员登录后可在这里新增。'}));
+ html+='<section class="history-frame">'+panel('优化历史',table(cols,recs,{emptyTitle:'暂无优化记录',emptyDetail:'管理员登录后可在这里新增。'}))+'</section>';
  return html+(state.admin?'<p class="hint">优化前取上一个自然月。优化后取最近已导入的完整月，截止同一页面下次优化的前一个月。Query 取当月查询词×页面明细。</p>':'');}
 
 // ---------------------------------------------------------------- monthly (department format)
@@ -552,15 +614,15 @@ function adminPanel(){return panel('月度数据导入',`<p class="hint">导入�
 
 // ---------------------------------------------------------------- render
 function render(){
- editing=null;
+ editing=null;document.querySelector('footer').hidden=!state.admin;
  const scroll=[...document.querySelectorAll('#content .table-wrap')].map(w=>w.scrollLeft);
  $('page-title').textContent=pages[state.page];$('site-domain').textContent=state.page==='monthly'?'全部 12 个站点':state.page==='blog'?'Autel · Launch · Otofix 博客':site()?.domain||'';
  $('nav').innerHTML=Object.entries(pages).map(([k,v])=>`<button data-page="${k}" class="${k===state.page?'active':''}">${v}</button>`).join('');
  $('login-toggle').textContent=state.admin?'管理员 · 退出':'管理员登录';$('login-toggle').hidden=!!window.SEO_OFFLINE;$('export').hidden=!!window.SEO_OFFLINE;
- $('site').parentElement.hidden=state.page==='monthly'||state.page==='blog';
+ $('site').parentElement.hidden=['monthly','blog','plans'].includes(state.page);
  if(state.loading){$('content').innerHTML=empty('正在读取数据','请稍候');return;}
  if(state.error){$('content').innerHTML=empty('数据暂时无法读取',state.error);return;}
- const renderers={overview,opportunities,keywords,content,optimizations,monthly,blog:blogSummary};
+ const renderers={overview,opportunities,keywords,content,optimizations,monthly,blog:blogSummary,plans:planEditor};
  const gaRange=['content','opportunities'].includes(state.page)?snapshot('pages')?.provenance?.ga4_landing_date_range:null;
  $('content').innerHTML=(state.admin&&EDIT_PAGES.includes(state.page)?editBar():'')+(gaRange?`<p class="note">页面级 GA4 数据范围：${esc(gaRange)}。GSC 为整月；页面会话、商品浏览、加购、订单、收入和互动指标不代表整月。</p>`:'')+viewWithPending(()=>renderers[state.page]())+(state.admin&&state.page==='monthly'?adminPanel():'');
  document.querySelectorAll('[data-ed]').forEach(td=>{const k=pendKey(td.dataset);td.dataset.k=k;if(pending.has(k)){td.classList.add('pending');td.title='已修改，点上方“更新”后保存';}});
@@ -590,15 +652,15 @@ function render(){
 async function copyText(text,ok){try{await navigator.clipboard.writeText(text);message(ok);}catch{message('浏览器未允许复制，请使用导出快照。',true);}}
 async function load(){const id=++state.loadId;state.loading=true;state.error=null;render();try{
  if(window.SEO_OFFLINE){Object.assign(state,window.SEO_OFFLINE);state.admin=false;state.session=null;}
- else {const [sites,snapshots,records,content,keywords,overrides,privateNotes,guidance,ignored]=await Promise.all([
+ else {const [sites,snapshots,records,content,keywords,overrides,privateNotes,guidance,ignored,plans]=await Promise.all([
   rows('seo_sites','select=*&order=sort_order'),paged('seo_snapshots','select=*&order=month.desc,id'),
   paged('seo_optimizations','select=*&order=optimized_on.desc.nullslast,id'),paged('seo_content','select=*&order=site_id,sort_order,id'),
   paged('seo_keywords','select=*&order=site_id,sort_order,id'),paged('seo_cell_overrides','select=*&order=id'),
   state.admin?paged('seo_snapshot_notes','select=*&order=snapshot_id'):[],
   state.admin?request('/rest/v1/rpc/seo_dashboard_guidance',{method:'POST',auth:true,body:{}}):{},
-  paged(state.admin?'seo_opportunity_ignores':'seo_opportunity_ignore_status','select=*&order=site_id,page_key')
+  paged(state.admin?'seo_month_decisions':'seo_month_status','select=*&order=site_id,month,page_key'), rows('seo_month_plans','select=*&order=month')
  ]);if(id!==state.loadId)return;
- Object.assign(state,{sites,snapshots,records,content,keywords,overrides,ignored,guidance:guidance||{},
+ Object.assign(state,{sites,snapshots,records,content,keywords,overrides,ignored,plans,guidance:guidance||{},
   notes:Object.fromEntries(privateNotes.map(n=>[n.snapshot_id,n]))});}
  const selected=$('site').value;$('site').innerHTML=state.sites.filter(x=>x.deep_analysis).map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');if(state.sites.some(x=>x.id===selected))$('site').value=selected;
  $('connection').textContent=window.SEO_OFFLINE?'离线快照':'数据库已连接';
@@ -630,8 +692,8 @@ function bindOpportunityIgnores(){
   submit.disabled=true;
   try{
    const s=site(),page_key=keyPath(recordUrl(form.dataset.pageUrl,s));
-   await request('/rest/v1/seo_opportunity_ignores?on_conflict=site_id,page_key',{
-    method:'POST',auth:true,body:{site_id:s.id,page_key,reason:value},prefer:'resolution=ignore-duplicates'
+   await request('/rest/v1/seo_month_decisions',{
+    method:'POST',auth:true,body:{site_id:s.id,month:month(),page_key,status:'ignored',reason:value},prefer:'return=minimal'
    });
    dialog.close();
    message('已移至「已忽略」。');
@@ -646,7 +708,7 @@ function bindOpportunityIgnores(){
   const sid=$('site').value,page_key=keyPath(button.dataset.restoreIgnore);
   button.disabled=true;
   try{
-   await request('/rest/v1/seo_opportunity_ignores?site_id=eq.'+encodeURIComponent(sid)+'&page_key=eq.'+encodeURIComponent(page_key),{method:'DELETE',auth:true});
+   await request('/rest/v1/seo_month_decisions?status=eq.ignored&month=eq.'+month()+'&site_id=eq.'+encodeURIComponent(sid)+'&page_key=eq.'+encodeURIComponent(page_key),{method:'DELETE',auth:true});
    message('已恢复到原分类。');
    await load();
   }catch(error){message(error.message,true);button.disabled=false;if(!state.admin)render();}
@@ -694,9 +756,7 @@ async function addToQueue(button){
  const s=site();button.disabled=true;
  try{
   const page_url=recordUrl(button.dataset.queue,s);
-  const [row]=await request('/rest/v1/seo_optimizations',{method:'POST',auth:true,
-   body:{site_id:s.id,page_url,published:false},prefer:'return=representation'});
-  state.records.push(row);message('已加入优化清单，可在“优化记录”补充信息。');render();
+  await request('/rest/v1/rpc/seo_join_opportunity',{method:'POST',auth:true,body:{p_site:s.id,p_month:month(),p_url:page_url,p_key:keyPath(page_url)}});message('已加入优化清单。');await load();
  }catch(e){
   if(e.code==='23505'){message('该页面已在优化清单。');await load();}
   else {message(e.message,true);button.disabled=false;if(!state.admin)render();}
@@ -729,7 +789,7 @@ function publicSnapshots(){
  });
 }
 $('site').onchange=()=>{message('');state.editing=null;render();};$('month').onchange=render;$('search').oninput=render;$('refresh').onclick=()=>{message('');load();};
-$('login-toggle').onclick=()=>{if(state.session){state.session=null;state.admin=false;state.notes={};state.guidance={};message('已退出管理员。');load();}else $('login-dialog').showModal();};$('cancel-login').onclick=()=>$('login-dialog').close();
+$('login-toggle').onclick=()=>{if(state.session){state.session=null;state.admin=false;planDrafts.clear();state.notes={};state.guidance={};message('已退出管理员。');load();}else $('login-dialog').showModal();};$('cancel-login').onclick=()=>$('login-dialog').close();
 $('login-form').onsubmit=async e=>{e.preventDefault();const b=e.currentTarget.querySelector('button[type=submit]');b.disabled=true;$('login-message').textContent='登录中…';try{state.session=await request('/auth/v1/token?grant_type=password',{method:'POST',body:{email:$('email').value,password:$('password').value}});state.admin=await request('/rest/v1/rpc/seo_is_admin',{method:'POST',auth:true,body:{}});$('password').value='';if(!state.admin){state.session=null;throw Error('该账号没有此看板的管理权限。');}$('login-dialog').close();message('已进入管理员模式，登录仅在本次页面会话保留。');await load();}catch(e){state.session=null;state.admin=false;$('login-message').textContent=e.message;}finally{b.disabled=false;}};
-$('export').onclick=async()=>{try{if(state.error||state.loading)throw Error('数据未就绪，暂时无法导出。');const data={sites:state.sites,snapshots:publicSnapshots(),records:state.records.filter(x=>x.published),ignored:state.ignored.map(({site_id,page_key})=>({site_id,page_key})),content:state.content,keywords:state.keywords,overrides:state.overrides};const [css,js]=await Promise.all(['style.css','app.js'].map(async f=>{const r=await fetch('./'+f);if(!r.ok)throw Error('导出资源读取失败');return r.text();}));const copy=document.documentElement.cloneNode(true);copy.querySelector('#month').setAttribute('value',$('month').value);copy.querySelector('#content').innerHTML='';copy.querySelector('#notice').innerHTML='';let html=copy.outerHTML.replace(/<script[\s\S]*?<\/script>/g,'').replace(/<link rel="stylesheet"[^>]*>/,'<style>'+css+'</style>');const inline=JSON.stringify(data).replace(/</g,'\\u003c');html=html.replace('</body>',`<script>window.SEO_CONFIG={};window.SEO_OFFLINE=${inline};<\/script><script>${js.replace(/<\/script/gi,'<\\/script')}<\/script></body>`);download('SEO看板_'+$('month').value+'.html','<!doctype html>'+html,'text/html;charset=utf-8');message('已导出离线快照（只含已发布数据）。');}catch(e){message(e.message,true);}};
+$('export').onclick=async()=>{try{if(state.error||state.loading)throw Error('数据未就绪，暂时无法导出。');const data={sites:state.sites,snapshots:publicSnapshots(),records:state.records.filter(x=>x.published),plans:state.plans,ignored:state.ignored.map(({site_id,month,page_key,status})=>({site_id,month,page_key,status})),content:state.content,keywords:state.keywords,overrides:state.overrides};const [css,js]=await Promise.all(['style.css','app.js'].map(async f=>{const r=await fetch('./'+f);if(!r.ok)throw Error('导出资源读取失败');return r.text();}));const copy=document.documentElement.cloneNode(true);copy.querySelector('#month').setAttribute('value',$('month').value);copy.querySelector('#content').innerHTML='';copy.querySelector('#notice').innerHTML='';let html=copy.outerHTML.replace(/<script[\s\S]*?<\/script>/g,'').replace(/<link rel="stylesheet"[^>]*>/,'<style>'+css+'</style>');const inline=JSON.stringify(data).replace(/</g,'\\u003c');html=html.replace('</body>',`<script>window.SEO_CONFIG={};window.SEO_OFFLINE=${inline};<\/script><script>${js.replace(/<\/script/gi,'<\\/script')}<\/script></body>`);download('SEO看板_'+$('month').value+'.html','<!doctype html>'+html,'text/html;charset=utf-8');message('已导出离线快照（只含已发布数据）。');}catch(e){message(e.message,true);}};
 load();
