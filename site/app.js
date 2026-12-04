@@ -273,7 +273,7 @@ function startEdit(td,ev){
  const finish=(keep,fromBlur)=>{if(done)return;
   if(keep){try{if(el.value.trim()!==cur.trim())stage(td,el.value);}catch(e){message(e.message,true);if(!fromBlur){el.focus();return;}}}
   done=true;editing=null;render();};
- editing={td,finish};bindRevisions();
+ editing={td,finish};
  if($('pending-save')){$('pending-save').disabled=$('pending-cancel').disabled=false;}el.focus();if(type!=='date'&&el.select)el.select();
  el.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();finish(false);}else if(e.key==='Enter'&&(!long||e.ctrlKey||e.metaKey)){e.preventDefault();finish(true);}};
  el.onblur=()=>finish(true,true);}
@@ -625,6 +625,7 @@ function render(){
  const renderers={overview,opportunities,keywords,content,optimizations,monthly,blog:blogSummary,plans:planEditor};
  const gaRange=['content','opportunities'].includes(state.page)?snapshot('pages')?.provenance?.ga4_landing_date_range:null;
  $('content').innerHTML=(state.admin&&EDIT_PAGES.includes(state.page)?editBar():'')+(gaRange?`<p class="note">页面级 GA4 数据范围：${esc(gaRange)}。GSC 为整月；页面会话、商品浏览、加购、订单、收入和互动指标不代表整月。</p>`:'')+viewWithPending(()=>renderers[state.page]())+(state.admin&&state.page==='monthly'?adminPanel():'');
+ bindRevisions();
  document.querySelectorAll('[data-ed]').forEach(td=>{const k=pendKey(td.dataset);td.dataset.k=k;if(pending.has(k)){td.classList.add('pending');td.title='已修改，点上方“更新”后保存';}});
  if($('pending-save')){$('pending-save').onclick=savePending;$('pending-cancel').onclick=cancelPending;}
  document.querySelectorAll('#content .table-wrap').forEach((w,i)=>{if(scroll[i])w.scrollLeft=scroll[i];});
