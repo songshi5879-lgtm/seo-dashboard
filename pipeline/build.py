@@ -187,6 +187,26 @@ def build_blog_overview(gsc_blog, landing, land_file, month):
 
 
 # ------------------------------------------------------------------ main per-site build
+def entry_types(landing):
+    labels = {"": "首页", "collections": "collection", "products": "products",
+              "blogs": "blogs", "pages": "pages"}
+    groups = {label: [] for label in [*labels.values(), "其他"]}
+    for row in landing:
+        if not classify(row.get("source_medium"), row.get("channel"))[1]:
+            continue
+        path = (row.get("path") or "(not set)").partition("?")[0]
+        first = path.strip("/").split("/", 1)[0] if path.startswith("/") else None
+        groups[labels.get(first, "其他")].append(row)
+    result = []
+    for kind, rows in groups.items():
+        record = {"kind": kind}
+        for metric in ("sessions", "purchases", "revenue"):
+            known = all(r.get(metric) is not None for r in (rows or landing))
+            record[metric] = round(sum(r[metric] for r in rows), 2) if landing and known else None
+        result.append(record)
+    return result
+
+
 def build_site(site_id, month, folder, prev, warnings, extras, allow_partial_landing=False):
     gsc_file = first_file(folder, "gsc_performance*.zip") or next(
         (f for f in sorted(folder.glob("*.zip")) if not f.name.startswith("gsc_blog_performance")), None)
@@ -599,6 +619,7 @@ def build_site(site_id, month, folder, prev, warnings, extras, allow_partial_lan
     countries = sorted(gsc.get("countries", []), key=lambda c: -c["clicks"])[:15]
     overview = {
         "gsc": gsc["totals"], "ga4": None if ga4_missing else {**ga, "currency": "USD"},
+        "entry_types": entry_types(landing) if landing and not allow_partial_landing else None,
         "devices": devices,
         "countries": [{"country": c["key"], "clicks": c["clicks"], "impressions": c["impressions"],
                        "ctr": pct(c["clicks"], c["impressions"]), "position": c["position"]} for c in countries],
