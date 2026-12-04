@@ -166,8 +166,9 @@ function trendTable(){
  return '<div class="chips">'+series.map((s,i)=>'<button data-trend="'+i+'" aria-pressed="'+!mutedTrend.has(i)+'" style="color:'+colors[i]+';opacity:'+(mutedTrend.has(i)?.45:1)+'">'+(i<2?'■ ':i===4?'┄ ':'━ ')+s+'</button>').join('')+'</div><div class="table-wrap"><svg class="trend-svg" viewBox="0 0 863 219">'+svg+'</svg></div><small id="trend-readout">'+esc(labels.at(-1))+'</small>'
 }
 const priorities=['P0','P1','P2'],planStatuses=['未开始','进行中','部分完成','已完成','延至下月'],planDrafts=new Map();
+const planMonth=()=>shiftMonth(month(),1);
 function planEditor(){
- const m=month(),saved=state.plans?.find(p=>p.month===m)||{description:'',tasks:[],version:0};
+ const m=planMonth(),saved=state.plans?.find(p=>p.month===m)||{description:'',tasks:[],version:0};
  if(!planDrafts.has(m)&&state.admin)planDrafts.set(m,structuredClone(saved));
  const p=state.admin?planDrafts.get(m):saved,sites=state.sites.filter(s=>s.deep_analysis);
  const columns=[['site','站点',sites.map(s=>s.id).concat('三站/ 其他')],['item','具体事项'],['priority','优先级',priorities],['status','状态',planStatuses],['note','备注']];
@@ -179,7 +180,7 @@ function planEditor(){
  return panel(m.slice(0,7)+' 月计划','<label><b>本月计划说明</b>'+(state.admin?'<textarea id="plan-desc">'+esc(p.description)+'</textarea>':'<p class="plan-copy">'+esc(p.description||'暂无计划说明')+'</p>')+'</label><div class="table-wrap"><table class="plan-grid"><colgroup>'+(state.admin?[16,43,9,15,10,7]:[16,49,9,15,11]).map(w=>'<col style="width:'+w+'%">').join('')+'</colgroup><thead><tr>'+columns.map(c=>'<th>'+c[1]+'</th>').join('')+(state.admin?'<th>操作</th>':'')+'</tr></thead><tbody>'+p.tasks.map((r,i)=>'<tr>'+columns.map(([k,,opts])=>'<td>'+field(r,i,k,opts)+'</td>').join('')+(state.admin?'<td><button type="button" class="link danger" data-plan-remove="'+i+'">删除</button></td>':'')+'</tr>').join('')+'</tbody></table></div>'+(state.admin?'<div class="actions"><button id="plan-add">＋ 新增事项</button><button class="primary" id="plan-save">保存计划</button></div>':''))
 }
 async function savePlan(){
- const m=month(),p=planDrafts.get(m),version=p.version||0;
+ const m=planMonth(),p=planDrafts.get(m),version=p.version||0;
  if(p.tasks.some(r=>!r.item.trim())){message('请填写具体事项。',true);return}
  const payload={description:p.description,tasks:p.tasks,version:version+1};$('plan-save').disabled=true;
  try{const updated=await request('/rest/v1/seo_month_plans'+(version?'?month=eq.'+m+'&version=eq.'+version:''),{method:version?'PATCH':'POST',auth:true,body:version?payload:{month:m,...payload},prefer:'return=representation'});
@@ -190,7 +191,7 @@ function bindRevisions(){
  document.querySelectorAll('[data-metric]').forEach(b=>b.onclick=()=>{channelMetric=b.dataset.metric;render()});
  document.querySelectorAll('[data-trend]').forEach(b=>b.onclick=()=>{const i=+b.dataset.trend;mutedTrend.has(i)?mutedTrend.delete(i):mutedTrend.add(i);render()});
  document.querySelectorAll('[data-trend-label]').forEach(r=>r.onfocus=r.onpointerenter=()=>$('trend-readout').textContent=r.dataset.trendLabel);
- if($('plan-add')){const p=planDrafts.get(month());$('plan-desc').oninput=e=>p.description=e.target.value;
+ if($('plan-add')){const p=planDrafts.get(planMonth());$('plan-desc').oninput=e=>p.description=e.target.value;
  document.querySelectorAll('[data-pfield]').forEach(n=>n.oninput=()=>{const key=n.dataset.pfield;p.tasks[n.dataset.index][key]=n.value;if(key==='priority'||key==='status')n.className=key+'-'+(key==='priority'?priorities:planStatuses).indexOf(n.value)});
  document.querySelectorAll('[data-plan-remove]').forEach(button=>button.onclick=()=>{p.tasks.splice(Number(button.dataset.planRemove),1);render()});
  $('plan-add').onclick=()=>{p.tasks.push({site:state.sites.find(s=>s.deep_analysis).id,item:'',priority:'P1',status:'未开始',note:''});render()};$('plan-save').onclick=savePlan}
