@@ -393,6 +393,10 @@ const BS_HEAD=['品牌','上传日期','文章话题','URL','Blog URL','Word cou
 const IDX_HEAD=['指数','活跃用户','会话数','关键事件数','总收入','感兴趣的会话数','每次会话的平均互动时长','每次会话的事件数','感兴趣的会话占比','事件数','会话关键事件率','跳出率'];
 const IDX_KEYS=[null,'users','sessions','key_events','revenue','engaged','eng_per_session','events_per_session','engaged_rate','events','key_event_rate','bounce'];
 const IDX_TYPES=[null,'int','int','int','money','int','dur','num2','pct','int','pct','pct'];
+const LAUNCH_BLOG_PAGES = new Set([
+  '/pages/p2096-code', '/pages/p0500-code', '/pages/p0305-code', '/pages/p0106-code',
+  '/pages/p0135-code', '/pages/p0507-code', '/pages/p0306-code'
+]);
 function blogSheet(m){
  const rows=[],blocks=[],mEnd=m.slice(0,8)+String(daysIn(m)).padStart(2,'0');
  const C=(v,t='text',x={})=>({v,t,...x});
@@ -403,7 +407,13 @@ function blogSheet(m){
   const pick=(row,col,f,num=true)=>{const o=O[row]?.[col];return o===undefined?{v:f??null,ov:false}:{v:o===''?null:num?Number(o):o,ov:true};};
   const OV=(row,col,type,o)=>({ed:edAttr('ov',{col,type,row,site:b.sid,grid:'blog_summary'}),raw:o.v==null?'':type==='dur'?durCopy(o.v):String(o.v),ov:o.ov});
   const start=rows.length;add(BS_HEAD.map(h=>C(h,'head')),'head');
-  const list=state.content.filter(c=>c.site_id===b.sid&&pathOf(c.url).includes('/blogs/')&&pathOf(c.url)!==b.idx&&(c.published_on?c.published_on<=mEnd:!!pages[pathOf(c.url)])).sort((x,y)=>(x.sort_order-y.sort_order)||(x.id-y.id));
+  const list=state.content.filter(c=>{
+    if(c.site_id!==b.sid) return false;
+    const path=pathOf(c.url);
+    const extraPage=b.sid==='launchx431online' && LAUNCH_BLOG_PAGES.has(path);
+    if(path===b.idx || (!path.includes('/blogs/') && !extraPage)) return false;
+    return c.published_on ? c.published_on<=mEnd : !!pages[path];
+  }).sort((x,y)=>(x.sort_order-y.sort_order)||(x.id-y.id));
   const items=[{path:b.idx,url:'https://'+st.domain+b.idx},...list.map(c=>({c,path:pathOf(c.url),url:c.url}))];
   const first=rows.length+1;let sumV=0,sumU=0,sumLU=0,missing=0;
   for(const d of items){const n=rows.length+1,pg=pages[d.path]||{},c=d.c;
@@ -416,7 +426,7 @@ function blogSheet(m){
     C(V.v,'int',OV(d.path,'views','int',V)),C(U.v,'int',OV(d.path,'users','int',U)),C(V.v!=null&&U.v?V.v/U.v:null,'num2',{f:`=IFERROR(I${n}/J${n},"")`}),
     C(L.v,'dur',OV(d.path,'eng','dur',L)),C(X.v||null,'text',OV(d.path,'indexed','text',X)),C(c?.index_requested||null,'text',CE('index_requested','text',c?.index_requested))],c?'':'idx');}
   const last=rows.length,t=last+1,T=pick('__total','users',p.blog_users);
-  add([,,,,,,,C('总计','label'),C(sumV,'int',{f:`=SUM(I${first}:I${last})`}),C(T.v,'int',{...OV('__total','users','int',T),title:'博客页面去重活跃用户（GA4 网页和屏幕报告筛选 /blogs/ 后的总计），导出文件里没有，需要手动填写'}),
+  add([,,,,,,,C('总计','label'),C(sumV,'int',{f:`=SUM(I${first}:I${last})`}),C(T.v,'int',{...OV('__total','users','int',T),title:'博客页面去重活跃用户（GA4 网页和屏幕报告按本表文章范围筛选后的总计），导出文件里没有，需要手动填写'}),
    C(T.v?sumV/T.v:null,'num2',{f:`=IFERROR(I${t}/J${t},"")`}),C(T.v?sumLU/T.v:null,'dur',{f:`=IFERROR(SUMPRODUCT(L${first}:L${last},J${first}:J${last})/J${t},"")`}),C('页面用户累加(人次)','label'),C(sumU,'int',{f:`=SUM(J${first}:J${last})`})],'total');
   const s=p.site||{},BV=pick('__site','views',s.views),BU=pick('__site','users',s.users),BK=pick('__site','vpu',null),BL=pick('__site','eng',s.eng),bl=t+1;
   add([,,,,,,,C('全站基准(GA4填)','label'),C(BV.v,'int',OV('__site','views','int',BV)),C(BU.v,'int',OV('__site','users','int',BU)),(BK.ov?C(BK.v,'num2',OV('__site','vpu','num',BK)):C(BV.v!=null&&BU.v?BV.v/BU.v:null,'num2',{f:`=IFERROR(I${bl}/J${bl},"")`})),C(BL.v,'dur',OV('__site','eng','dur',BL))],'base');
@@ -467,7 +477,7 @@ function blogSummary(){
   +'<p class="hint">灰色斜体的格子是公式：出词量、每位活跃用户浏览量、总计、全站基准的人均浏览量、占比/对比，以及指数里的比率，填好或更新数据后会自动重算，鼠标停在格子上能看到公式。含公式复制时，公式里的行号按“粘贴到第几行”计算：整表复制填整表要贴到的起始行，单块复制填这一块表头要贴到的行。</p>');
  blocks.forEach((b,i)=>{const s=b.snap;const meta=b.index?'':`${b.articles} 篇文章${b.missing?`，其中 ${b.missing} 篇缺浏览数据`:''}`;
   html+=panel(esc(b.title),`<div class="topline"><p class="hint">${meta}${s?'':'本月还没有导入这部分数据。'}${s?.payload?.date_range?' 数据范围：'+esc(s.payload.date_range):''}</p><button data-copy-block="${i}">复制本块</button></div><div class="table-wrap"><table class="sheet">${letters}${rows.slice(b.from,b.to).map(render1).join('')}</table></div>`);});
- return html+'<p class="hint">文章行来自内容追踪表：该站 /blogs/ 下、发布日期在本月月底以前的文章（没有发布日期但本月有浏览数据的也会列出）。浏览次数、活跃用户、每位活跃用户平均互动时长来自 GA4“网页和屏幕”报告；是否收录按 GSC 未编入索引导出和当月曝光判断；指数来自 GA4“流量获取”报告（博客行为着陆页包含 /blogs/ 的会话）。GA4 导出不带总计行，博客去重活跃用户、全站活跃用户和全站平均互动时长需要手动填写。</p>';}
+ return html+'<p class="hint">文章来自内容追踪，包含 /blogs/ 下的文章和 LAUNCH 指定的 7 篇 /pages/ 故障码文章。按所选月末的发布日期筛选，未填发布日期的文章在当月有浏览数据时列出。浏览次数、活跃用户、每位活跃用户平均互动时长来自 GA4“网页和屏幕”报告；是否收录按 GSC 未编入索引导出和当月曝光判断；指数来自 GA4“流量获取”报告，范围以导出报告的着陆页筛选条件为准。GA4 导出不带总计行，博客去重活跃用户、全站活跃用户和全站平均互动时长需要手动填写。</p>';}
 const isNumT=t=>['int','num2','money','dur','pct','share','diff'].includes(t);
 
 // ---------------------------------------------------------------- optimizations
