@@ -3,7 +3,7 @@
 Inputs per brand, all optional, in inputs/YYYY-MM/blog_summary/<site_id>/ (use the same date
 window for all three files; the sheet is usually a cumulative window, not one month):
   ga4_pages.csv            GA4 报告 → 互动 → 网页和屏幕（维度：网页路径和屏幕类），不加过滤
-  ga4_acquisition_blog.csv GA4 报告 → 流量获取（会话来源/媒介），过滤“着陆页 包含 /blogs/”
+  ga4_acquisition_blog.csv GA4 报告 → 流量获取（会话来源/媒介），着陆页筛选 /blogs/，LAUNCH 另含下列七个路径
   ga4_acquisition_all.csv  同一报告，不加过滤（全站基准）
 GA4 standard-report exports carry no total row, so de-duplicated user counts (全站活跃用户,
 博客去重活跃用户) cannot be computed from them; those cells stay empty for manual entry.
@@ -11,6 +11,10 @@ GA4 standard-report exports carry no total row, so de-duplicated user counts (�
 from .readers import read_rows, find_col, num, url_path, base_path, ga4_date_range, InputError
 
 SITES = {"autelonline": "/blogs/news", "launchx431online": "/blogs/news", "otofix": "/blogs/otofix-blog"}
+LAUNCH_BLOG_PAGES = {
+    "/pages/p2096-code", "/pages/p0500-code", "/pages/p0305-code", "/pages/p0106-code",
+    "/pages/p0135-code", "/pages/p0507-code", "/pages/p0306-code",
+}
 TOTAL_LABELS = {"", "总计", "合计", "total", "totals", "grand total"}
 
 
@@ -117,7 +121,10 @@ def build(sid, folder, warnings, indexed=None):
     try:
         if pf:
             pages, site, rg = read_pages(pf, warnings)
-            payload["pages"] = {p: d for p, d in pages.items() if p.startswith("/blogs/")}
+            payload["pages"] = {
+                path: metrics for path, metrics in pages.items()
+                if path.startswith("/blogs/") or (sid == "launchx431online" and path in LAUNCH_BLOG_PAGES)
+            }
             payload["site"] = site
             ranges[pf.name] = rg; files.append(pf.name)
         if bf:
